@@ -127,42 +127,168 @@ const TIER_META = {
    STATE
    ------------------------------------------------------------ */
 const defaultState = () => ({
-  version: 1,
+  version: 2,
   onboarded: false,
   profile: { name:'', studio:'Marvel Studios', mode:'both', goal:4 },
   prefs: { video:true, reduceMotion:false, hideLocked:false },
   taxonomy: { subjects:[], projects:[], tags:[] },
-  logs: {},          // 'YYYY-MM-DD' -> { study, work, subjects[], projects[], tags[], note }
+  logs: {},          // 'YYYY-MM-DD' -> { entries:[{kind,label,hours}], tags[], note, updatedAt }
+  deleted: {},       // 'YYYY-MM-DD' -> ms timestamp. Remembers deletions so sync can't resurrect them.
+  metaUpdatedAt: 0,  // when profile / prefs / subjects / projects / tags last changed
   seenFinale: false,
 });
 
 let S = defaultState();
-let needsUpgradeSave = false;
+
+/* ------------------------------------------------------------
+   NORMALISE — one gate every state passes through, whether it
+   came from this browser, a backup file, or another device.
+   ------------------------------------------------------------ */
+function normalizeState(raw){
+  const base = defaultState();
+  if (!raw || typeof raw !== 'object') return base;
+  const out = Object.assign(base, raw);
+  out.profile  = Object.assign(defaultState().profile,  raw.profile  || {});
+  out.prefs    = Object.assign(defaultState().prefs,    raw.prefs    || {});
+  out.taxonomy = Object.assign(defaultState().taxonomy, raw.taxonomy || {});
+  ['subjects','projects','tags'].forEach(k => { if (!Array.isArray(out.taxonomy[k])) out.taxonomy[k] = []; });
+  out.logs = {};
+  Object.keys(raw.logs || {}).forEach(d => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+    const day = migrateDay(raw.logs[d]);
+    if (!day) return;
+    out.logs[d] = {
+      entries: (day.entries || []).map(e => ({
+        kind: e.kind === 'work' ? 'work' : 'study',
+        label: String(e.label || ''),
+        hours: Math.max(0, Number(e.hours) || 0),
+      })),
+      tags: Array.isArray(day.tags) ? day.tags.slice() : [],
+      note: String(day.note || ''),
+      updatedAt: Number(raw.logs[d].updatedAt) || 0,
+    };
+  });
+  out.deleted = {};
+  Object.keys(raw.deleted || {}).forEach(d => { out.deleted[d] = Number(raw.deleted[d]) || 0; });
+  out.metaUpdatedAt = Number(raw.metaUpdatedAt) || 0;
+  out.version = 2;
+  return out;
+}
+
+/* ------------------------------------------------------------
+   CHANGE TRACKING
+   save() compares each day against what was last saved and stamps
+   anything that changed. No call site has to remember to do it,
+   which is what keeps cross-device merging trustworthy.
+   ------------------------------------------------------------ */
+const daySig  = L => JSON.stringify([L.entries, L.tags, L.note]);
+const metaSig = st => JSON.stringify([st.onboarded, st.profile, st.prefs, st.taxonomy, st.seenFinale]);
+let lastSigs = { logs:{}, meta:'' };
+
+function snapshotSigs(){
+  lastSigs = { logs:{}, meta: metaSig(S) };
+  Object.keys(S.logs).forEach(d => { lastSigs.logs[d] = daySig(S.logs[d]); });
+}
+function stampChanges(now){
+  Object.keys(S.logs).forEach(d => {
+    if (lastSigs.logs[d] !== daySig(S.logs[d])){
+      S.logs[d].updatedAt = now;
+      delete S.deleted[d];
+    }
+  });
+  Object.keys(lastSigs.logs).forEach(d => { if (!S.logs[d]) S.deleted[d] = now; });
+  if (metaSig(S) !== lastSigs.meta) S.metaUpdatedAt = now;
+}
 
 function load(){
+  let upgrade = false;
   try {
     const raw = localStorage.getItem(CFG.KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      S = Object.assign(defaultState(), parsed);
-      S.profile  = Object.assign(defaultState().profile,  parsed.profile  || {});
-      S.prefs    = Object.assign(defaultState().prefs,    parsed.prefs    || {});
-      S.taxonomy = Object.assign(defaultState().taxonomy, parsed.taxonomy || {});
-      S.logs     = parsed.logs || {};
-      let migrated = false;
-      Object.keys(S.logs).forEach(d => {
-        if (!S.logs[d] || !S.logs[d].entries){ S.logs[d] = migrateDay(S.logs[d]); migrated = true; }
-      });
-      if (migrated) needsUpgradeSave = true;
+      upgrade = (parsed.version || 1) < 2;
+      S = normalizeState(parsed);
     }
   } catch(e){ console.warn('Could not read saved data, starting fresh.', e); }
-  if (needsUpgradeSave){ save(); needsUpgradeSave = false; }
+  snapshotSigs();
+  if (upgrade) writeLocal();
   return S;
 }
-function save(){
-  try { localStorage.setItem(CFG.KEY, JSON.stringify(S)); }
+function writeLocal(){
+  try { localStorage.setItem(CFG.KEY, JSON.stringify(S)); return true; }
   catch(e){ console.warn('Could not save.', e); return false; }
-  return true;
+}
+
+/* Every user-made change ends here. */
+function save(){
+  stampChanges(Date.now());
+  const ok = writeLocal();
+  snapshotSigs();
+  if (typeof window !== 'undefined' && typeof window.onStateSaved === 'function'){
+    try { window.onStateSaved(); } catch(e){ console.warn(e); }
+  }
+  return ok;
+}
+
+/* Swap in a state that came from sync. Not stamped, not echoed back. */
+function replaceState(next){
+  S = normalizeState(next);
+  writeLocal();
+  snapshotSigs();
+}
+function clearLocal(){
+  try { localStorage.removeItem(CFG.KEY); } catch(e){}
+  S = defaultState(); snapshotSigs();
+}
+
+/* ------------------------------------------------------------
+   MERGE — combine two copies of the same account.
+   Per day, the most recent edit or deletion wins. Settings move as
+   one block, newest wins. Deterministic and order-independent:
+   merge(a,b) and merge(b,a) give the same answer, so devices that
+   sync in any order end up identical.
+   ------------------------------------------------------------ */
+function mergeStates(aRaw, bRaw){
+  const a = normalizeState(aRaw), b = normalizeState(bRaw);
+  const out = defaultState();
+
+  // Settings block
+  const metaWinner = (a.metaUpdatedAt !== b.metaUpdatedAt)
+    ? (a.metaUpdatedAt > b.metaUpdatedAt ? a : b)
+    : (metaSig(a) >= metaSig(b) ? a : b);
+  ['onboarded','profile','prefs','taxonomy','seenFinale','metaUpdatedAt'].forEach(k => {
+    out[k] = JSON.parse(JSON.stringify(metaWinner[k]));
+  });
+  // Neither copy should forget a subject/project/tag that was used in a log.
+  // (Handled implicitly: labels live on the entries themselves.)
+
+  const dates = new Set([
+    ...Object.keys(a.logs), ...Object.keys(b.logs),
+    ...Object.keys(a.deleted), ...Object.keys(b.deleted),
+  ]);
+  dates.forEach(d => {
+    const cands = [];
+    if (a.logs[d]) cands.push({ t:a.logs[d].updatedAt, log:a.logs[d] });
+    if (b.logs[d]) cands.push({ t:b.logs[d].updatedAt, log:b.logs[d] });
+    const del = Math.max(a.deleted[d] || 0, b.deleted[d] || 0);
+    if (a.deleted[d] !== undefined || b.deleted[d] !== undefined) cands.push({ t:del, log:null });
+    cands.sort((x,y) => (y.t - x.t) ||
+      // Tie-break: a real log beats a deletion; otherwise compare content so the result is stable.
+      ((y.log ? 1 : 0) - (x.log ? 1 : 0)) ||
+      (x.log && y.log ? (daySig(y.log) > daySig(x.log) ? 1 : -1) : 0));
+    const win = cands[0];
+    if (win.log) out.logs[d] = JSON.parse(JSON.stringify(win.log));
+    else out.deleted[d] = win.t;
+  });
+  return out;
+}
+
+/* A cheap fingerprint for "are these two states the same?" */
+function stateSig(st){
+  const n = normalizeState(st);
+  const days = Object.keys(n.logs).sort().map(d => [d, n.logs[d].updatedAt, daySig(n.logs[d])]);
+  const dels = Object.keys(n.deleted).sort().map(d => [d, n.deleted[d]]);
+  return JSON.stringify([n.metaUpdatedAt, metaSig(n), days, dels]);
 }
 
 /* ------------------------------------------------------------
