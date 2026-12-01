@@ -17,7 +17,7 @@
    Firestore security rules (see firestore.rules).
    ============================================================ */
 
-window.FIREBASE_CONFIG = {
+const firebaseConfig = {
   apiKey: "AIzaSyAFdXOEYmHRG2LJGeMBWw6dMFCNV_5WAw8",
   authDomain: "marvel-44382.firebaseapp.com",
   databaseURL: "https://marvel-44382-default-rtdb.asia-southeast1.firebasedatabase.app",
@@ -27,8 +27,7 @@ window.FIREBASE_CONFIG = {
   appId: "1:441612199139:web:30650bfdefa6f2e5c311d6",
   measurementId: "G-VJM9T4CWTN"
 };
-*/
 
-/* Firebase JavaScript SDK version loaded from Google's CDN.
-   Only change this if Firebase tells you to. */
-window.FIREBASE_SDK_VERSION = "13.1.0";
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+const analytics = getAnalytics(app);
