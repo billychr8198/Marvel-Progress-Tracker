@@ -17,17 +17,15 @@
    Firestore security rules (see firestore.rules).
    ============================================================ */
 
-window.FIREBASE_CONFIG = null;
-
-/* Example of what it looks like once filled in:
-
 window.FIREBASE_CONFIG = {
-  apiKey:            "AIzaSy...",
-  authDomain:        "focus-initiative-xxxxx.firebaseapp.com",
-  projectId:         "focus-initiative-xxxxx",
-  storageBucket:     "focus-initiative-xxxxx.firebasestorage.app",
-  messagingSenderId: "123456789012",
-  appId:             "1:123456789012:web:abc123def456"
+  apiKey: "AIzaSyAFdXOEYmHRG2LJGeMBWw6dMFCNV_5WAw8",
+  authDomain: "marvel-44382.firebaseapp.com",
+  databaseURL: "https://marvel-44382-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "marvel-44382",
+  storageBucket: "marvel-44382.firebasestorage.app",
+  messagingSenderId: "441612199139",
+  appId: "1:441612199139:web:30650bfdefa6f2e5c311d6",
+  measurementId: "G-VJM9T4CWTN"
 };
 
 */
