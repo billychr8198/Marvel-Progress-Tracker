@@ -17,7 +17,7 @@
    Firestore security rules (see firestore.rules).
    ============================================================ */
 
-window.FIREBASE_CONFIG = {
+const firebaseConfig = {
   apiKey: "AIzaSyAFdXOEYmHRG2LJGeMBWw6dMFCNV_5WAw8",
   authDomain: "marvel-44382.firebaseapp.com",
   databaseURL: "https://marvel-44382-default-rtdb.asia-southeast1.firebasedatabase.app",
