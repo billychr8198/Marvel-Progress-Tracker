@@ -1,0 +1,18 @@
+# Cloudflare Pages header rules.
+# Hero art, logo and the intro video never change, so let them cache hard.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Code must revalidate, or people keep running an old build after you deploy.
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+/css/*
+  Cache-Control: public, max-age=0, must-revalidate
+/js/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Sensible defaults. No frame embedding, no MIME sniffing.
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
