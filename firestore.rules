@@ -1,0 +1,23 @@
+rules_version = '2';
+
+// Paste this into Firebase console → Firestore Database → Rules → Publish.
+//
+// Each signed-in person gets exactly one document, users/{their uid},
+// holding their whole studio. They can read and write that document and
+// nothing else. Nobody can list other users or read anyone else's data.
+// Anything not matched here is denied by default.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /users/{uid} {
+      allow read, delete: if request.auth != null
+                          && request.auth.uid == uid;
+
+      allow create, update: if request.auth != null
+                            && request.auth.uid == uid
+                            && request.resource.data.keys().hasOnly(['state', 'deviceId', 'appVersion', 'updatedAt'])
+                            && request.resource.data.state is map;
+    }
+  }
+}
